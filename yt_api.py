@@ -357,6 +357,28 @@ def choose_best_audio_quality(decrypted: dict) -> str:
     return DEFAULT_AUDIO_QUALITY or "320"
 
 # -------------------
+# Helper: Get Telegram direct download URL
+# -------------------
+async def get_telegram_download_url(file_id: str) -> Optional[str]:
+    """Get direct download URL from Telegram file_id"""
+    try:
+        # Get file info from Telegram
+        file_info = await pg_client.get_file(file_id)
+        bot_token = BOT_TOKEN
+        direct_url = f"https://api.telegram.org/file/bot{bot_token}/{file_info.file_path}"
+        return direct_url
+    except Exception as e:
+        # Fallback: construct URL using file_id directly (works for many cases)
+        LOGGER(__name__).warning(f"Failed to get file path, using file_id fallback: {e}")
+        try:
+            # Alternative approach - use file_id directly for smaller files
+            bot_token = BOT_TOKEN
+            fallback_url = f"https://api.telegram.org/bot{bot_token}/getFile?file_id={file_id}"
+            return fallback_url
+        except:
+            return None
+
+# -------------------
 # API endpoints
 # -------------------
 class ResultModel(BaseModel):
@@ -391,19 +413,28 @@ async def ytmp4(request: Request):
     # check cache
     cached = await get_cached_file(vidid, "video")
     if cached:
-        # return Telegram direct streaming info
+        # Get Telegram direct streaming URL
+        telegram_url = await get_telegram_download_url(cached["file_id"])
         tlink = f"https://t.me/{(cached['chat_id'])}/{cached['msg_id']}" if isinstance(cached.get("chat_id"), int) else None
+        
+        response_data = {
+            "title": cached["meta"].get("title") if cached.get("meta") else None,
+            "duration": cached["meta"].get("duration") if cached.get("meta") else None,
+            "quality": cached["meta"].get("quality") if cached.get("meta") else DEFAULT_VIDEO_QUALITY,
+            "source": "telegram_cache",
+            "file_id": cached["file_id"],
+            "telegram_msg": {"chat_id": cached["chat_id"], "msg_id": cached["msg_id"], "tlink": tlink}
+        }
+        
+        # Add direct streaming URL (primary)
+        if telegram_url:
+            response_data["url"] = telegram_url
+        
         return JSONResponse(content={
             "status": True,
             "creator": "@Nottyboyy",
             "telegram": "https://t.me/ZeeMusicUpdate",
-            "result": {
-                "title": cached["meta"].get("title") if cached.get("meta") else None,
-                "duration": cached["meta"].get("duration") if cached.get("meta") else None,
-                "quality": cached["meta"].get("quality") if cached.get("meta") else DEFAULT_VIDEO_QUALITY,
-                "file_id": cached["file_id"],
-                "telegram_msg": {"chat_id": cached["chat_id"], "msg_id": cached["msg_id"], "tlink": tlink}
-            }
+            "result": response_data
         })
 
     # not cached: call Savetube to get instant download link
@@ -422,6 +453,7 @@ async def ytmp4(request: Request):
                 "title": decrypted.get("title"),
                 "duration": decrypted.get("durationLabel"),
                 "quality": f"{best_quality}p",
+                "source": "savetube",
                 "url": download_url
             }
         }
@@ -446,18 +478,28 @@ async def ytmp3(request: Request):
     # check cache
     cached = await get_cached_file(vidid, "audio")
     if cached:
+        # Get Telegram direct streaming URL
+        telegram_url = await get_telegram_download_url(cached["file_id"])
         tlink = f"https://t.me/{(cached['chat_id'])}/{cached['msg_id']}" if isinstance(cached.get("chat_id"), int) else None
+        
+        response_data = {
+            "title": cached["meta"].get("title") if cached.get("meta") else None,
+            "duration": cached["meta"].get("duration") if cached.get("meta") else None,
+            "quality": cached["meta"].get("quality") if cached.get("meta") else DEFAULT_AUDIO_QUALITY,
+            "source": "telegram_cache",
+            "file_id": cached["file_id"],
+            "telegram_msg": {"chat_id": cached["chat_id"], "msg_id": cached["msg_id"], "tlink": tlink}
+        }
+        
+        # Add direct streaming URL (primary)
+        if telegram_url:
+            response_data["url"] = telegram_url
+        
         return JSONResponse(content={
             "status": True,
             "creator": "@Nottyboyy",
             "telegram": "https://t.me/ZeeMusicUpdate",
-            "result": {
-                "title": cached["meta"].get("title") if cached.get("meta") else None,
-                "duration": cached["meta"].get("duration") if cached.get("meta") else None,
-                "quality": cached["meta"].get("quality") if cached.get("meta") else DEFAULT_AUDIO_QUALITY,
-                "file_id": cached["file_id"],
-                "telegram_msg": {"chat_id": cached["chat_id"], "msg_id": cached["msg_id"], "tlink": tlink}
-            }
+            "result": response_data
         })
 
     # not cached: call Savetube to get instant download link
@@ -475,6 +517,7 @@ async def ytmp3(request: Request):
                 "title": decrypted.get("title"),
                 "duration": decrypted.get("durationLabel"),
                 "quality": f"{best_quality}",
+                "source": "savetube",
                 "url": download_url
             }
         }
