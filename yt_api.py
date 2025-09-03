@@ -487,41 +487,37 @@ async def ytmp3(request: Request):
         await session.close()
 
 # -------------------
-# Admin endpoint to create API key (protected by ADMIN_SECRET header)
+# Admin endpoints  
 # -------------------
-class CreateKeyBody(BaseModel):
-    owner: Optional[str] = "user"
-    daily_limit: Optional[int] = 1000
-    days_valid: Optional[int] = 30
-    is_admin: Optional[bool] = False
-
 @app.post("/admin/create_key")
-async def admin_create_key(body: CreateKeyBody, request: Request):
-    secret = request.headers.get("X-Admin-Secret")
-    if not secret or secret != ADMIN_SECRET:
-        raise HTTPException(status_code=403, detail="Forbidden")
-    doc = await create_api_key_internal(owner=body.owner, daily_limit=body.daily_limit, days_valid=body.days_valid, is_admin=body.is_admin)
-    return {"ok": True, "key": doc["key"], "daily_limit": doc["daily_limit"], "expiry_date": doc["expiry_date"]}
+async def create_key(request: Request):
+    admin_secret = request.headers.get("X-Admin-Secret")
+    if admin_secret != ADMIN_SECRET:
+        raise HTTPException(status_code=401, detail="Invalid admin secret")
+    body = await request.json() if request.headers.get("content-type") == "application/json" else {}
+    owner = body.get("owner", "user")
+    daily_limit = body.get("daily_limit", 1000) 
+    days_valid = body.get("days_valid", 30)
+    is_admin = body.get("is_admin", False)
+    doc = await create_api_key_internal(owner, daily_limit, days_valid, is_admin)
+    return JSONResponse(content={
+        "status": True,
+        "creator": "@Nottyboyy", 
+        "telegram": "https://t.me/ZeeMusicUpdate",
+        "result": {
+            "key": doc["key"],
+            "owner": doc["owner"],
+            "daily_limit": doc["daily_limit"],
+            "expires": doc.get("expiry_date"),
+            "is_admin": doc["is_admin"]
+        }
+    })
 
-# -------------------
-# Simple health & info
-# -------------------
-@app.get("/health")
+# Health check
+@app.get("/")
 async def health():
-    return {"ok": True, "uptime": True}
+    return {"status": "ok", "service": "YouTube API with Telegram Cache"}
 
-# -------------------
-# Run instructions (uvicorn)
-# -------------------
-# To run:
-#   uvicorn yt_api:app --host 0.0.0.0 --port 8000 --reload
-#
-# Make sure env vars set:
-# API_ID, API_HASH, BOT_TOKEN, CACHE_CHANNEL_ID, MONGO_DB_URI, ADMIN_SECRET
-#
-# Example request:
-# GET /ytmp3?url=dQw4w9WgXcQ&api_key=<key>
-# or header X-Api-Key: <key>
-#
-# The endpoint returns a JSON with "url" (Savetube direct download URL) immediately.
-# Background: service downloads + uploads to Telegram channel and caches file_id in MongoDB for future fast hits.
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=5000)
