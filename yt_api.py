@@ -90,8 +90,7 @@ async def ensure_indexes():
 # -------------------
 # Pyrogram client
 # -------------------
-pg_client = Client("yt_cache_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
-
+pg_client = Client("yt_cache_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN, in_memory=True)
 # -------------------
 # FastAPI app
 # -------------------
@@ -562,5 +561,6 @@ async def health():
     return {"status": "ok", "service": "YouTube API with Telegram Cache"}
 
 if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=5000)
+    import uvicorn, os
+    port = int(os.environ.get("PORT", 5000))
+    uvicorn.run(app, host="0.0.0.0", port=port)
